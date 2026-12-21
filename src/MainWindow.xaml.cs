@@ -12,9 +12,11 @@ public partial class MainWindow : Window
 {
     readonly CatSettings _s = new();
     readonly CatBrain _brain;
+    readonly WindowWorld _world = new();
     readonly DispatcherTimer _timer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
     readonly DispatcherTimer _topTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     readonly DispatcherTimer _probeTimer = new() { Interval = TimeSpan.FromSeconds(30) };
+    readonly DispatcherTimer _worldTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     readonly Stopwatch _sw = Stopwatch.StartNew();
     readonly ScaleTransform _flip = new(1, 1);
     readonly TranslateTransform _shift = new();
@@ -42,6 +44,10 @@ public partial class MainWindow : Window
             _probeTimer.Tick += (_, _) => RefreshObstacle();
             _probeTimer.Start();
 
+            RefreshWorld();
+            _worldTimer.Tick += (_, _) => RefreshWorld();
+            _worldTimer.Start();
+
             _timer.Tick += Tick;
             _timer.Start();
 
@@ -60,6 +66,13 @@ public partial class MainWindow : Window
         Height = side;
         CatImage.Width = side;
         CatImage.Height = FrameLibrary.NativeH * _s.Scale;
+    }
+
+    void RefreshWorld()
+    {
+        var inv = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice
+                  ?? Matrix.Identity;
+        _world.Refresh(SystemParameters.WorkArea, FrameLibrary.NativeH * _s.Scale, inv);
     }
 
     void RefreshObstacle()
@@ -116,7 +129,7 @@ public partial class MainWindow : Window
             cur = src.CompositionTarget.TransformFromDevice.Transform(cur);
 
         Rect? obs = _s.TaskbarMode ? _obstacle : null;
-        _brain.Update(dt, cur, bounds, new Rect(Left, Top, Width, Height), obs);
+        _brain.Update(dt, cur, bounds, new Rect(Left, Top, Width, Height), obs, _world);
 
         if (Math.Abs(Left - _brain.WinLeft) > 0.05) Left = _brain.WinLeft;
         if (Math.Abs(Top - _brain.WinTop) > 0.05) Top = _brain.WinTop;

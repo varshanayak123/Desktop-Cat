@@ -27,6 +27,12 @@ internal sealed class TrayController : IDisposable
         var climb = new ToolStripMenuItem("Roam whole screen (climb)") { Checked = true, CheckOnClick = true };
         climb.CheckedChanged += (_, _) => s.ClimbEnabled = climb.Checked;
 
+        var windows = new ToolStripMenuItem("Perch on windows") { Checked = true, CheckOnClick = true };
+        windows.CheckedChanged += (_, _) => s.WindowsEnabled = windows.Checked;
+
+        var follow = new ToolStripMenuItem("Follow active window") { Checked = true, CheckOnClick = true };
+        follow.CheckedChanged += (_, _) => s.FollowActive = follow.Checked;
+
         var taskbar = new ToolStripMenuItem("Walk on taskbar (jump search bar)") { Checked = true, CheckOnClick = true };
         taskbar.CheckedChanged += (_, _) => s.TaskbarMode = taskbar.Checked;
 
@@ -51,7 +57,7 @@ internal sealed class TrayController : IDisposable
 
         menu.Items.AddRange(new ToolStripItem[]
         {
-            pause, chase, pet, climb, taskbar, probe, new ToolStripSeparator(),
+            pause, chase, pet, climb, windows, follow, taskbar, probe, new ToolStripSeparator(),
             size, speed, startup, new ToolStripSeparator(), quit
         });
 
