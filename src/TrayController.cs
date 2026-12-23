@@ -12,7 +12,8 @@ internal sealed class TrayController : IDisposable
     readonly NotifyIcon _icon;
 
     public TrayController(CatSettings s, Action applySize, Action exit, Action rescan, Func<string> info,
-                          Action feed, Func<string> moodInfo, Action releaseFly, Action tossYarn)
+                          Action feed, Func<string> moodInfo, Action releaseFly, Action tossYarn,
+                          Func<string> friendInfo, Action debugXp)
     {
         var menu = new ContextMenuStrip();
 
@@ -30,6 +31,12 @@ internal sealed class TrayController : IDisposable
 
         var moodItem = new ToolStripMenuItem("Show mood");
         moodItem.Click += (_, _) => MessageBox.Show(moodInfo(), "Desktop Cat mood");
+
+        var friendItem = new ToolStripMenuItem("Friendship level");
+        friendItem.Click += (_, _) => MessageBox.Show(friendInfo(), "Desktop Cat friendship");
+
+        var debugItem = new ToolStripMenuItem("Test: +50 friendship XP");
+        debugItem.Click += (_, _) => debugXp();
 
         ToolStripMenuItem Toggle(string text, bool on, Action<bool> set)
         {
@@ -72,10 +79,10 @@ internal sealed class TrayController : IDisposable
 
         menu.Items.AddRange(new ToolStripItem[]
         {
-            pause, feedItem, flyItem, yarnItem, moodItem, personality, new ToolStripSeparator(),
+            pause, feedItem, flyItem, yarnItem, friendItem, moodItem, personality, new ToolStripSeparator(),
             pet, sound, hearts, startle, chase, toys, new ToolStripSeparator(),
             climb, windows, follow, taskbar, probe, new ToolStripSeparator(),
-            size, speed, startup, new ToolStripSeparator(), quit
+            size, speed, startup, debugItem, new ToolStripSeparator(), quit
         });
 
         _icon = new NotifyIcon
@@ -85,6 +92,11 @@ internal sealed class TrayController : IDisposable
             Visible = true,
             ContextMenuStrip = menu
         };
+    }
+
+    public void Notify(string title, string text)
+    {
+        try { _icon.ShowBalloonTip(5000, title, text, ToolTipIcon.Info); } catch { }
     }
 
     static ToolStripMenuItem PersonalityMenu(CatSettings s)

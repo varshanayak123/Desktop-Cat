@@ -10,7 +10,7 @@ namespace DesktopCat;
 public enum CatState
 {
     Idle, Sit, Sleep, Walk, Run, Stretch, Play, Chase, Pet, Climb, Slide,
-    Crouch, Leap, Land, Settle, Wake, Hunt
+    Crouch, Leap, Land, Settle, Wake, Hunt, Yawn
 }
 public enum Surface { Floor, Left, Right, Ceiling }
 public enum Mood { Happy, Sleepy, Curious, Playful, Hungry, Affectionate, Angry, Bored }
@@ -41,6 +41,7 @@ public sealed class CatBrain
 
     readonly Random _r = new();
     readonly CatSettings _s;
+    readonly Friendship _fr;
 
     public CatState State { get; private set; }
     public Surface Surf { get; private set; } = Surface.Floor;
@@ -81,13 +82,16 @@ public sealed class CatBrain
         _anger = Math.Max(0, _anger - 0.3);
         _heartQueue = Math.Min(6, _heartQueue + 4);
         SetMood(Mood.Happy);
+        if (_clock >= _nextFeedXp) { _fr.Add(5); _nextFeedXp = _clock + 120; }
     }
 
     public string MoodInfo() =>
         $"Mood: {Mood}\nEnergy: {_energy:P0}\nHunger: {_hunger:P0}\nBoredom: {_boredom:P0}\n" +
         $"Wants attention: {_affNeed:P0}\nAnger: {_anger:P0}";
 
-    double _stateTime, _stateDur, _animTime, _cooldown, _clock;
+    int Lv => _fr.Level;
+
+    double _stateTime, _stateDur, _animTime, _cooldown, _clock, _nextFeedXp;
     Rect _b = new(0, 0, 1920, 1080), _cat;
     Point _cursor;
     Rect? _obs;
@@ -130,13 +134,13 @@ public sealed class CatBrain
     bool _clockWalk;
     double _clockP;
 
-    // toys
     bool _huntFly, _swat, _pounced;
     double _huntUntil, _pounceCd;
 
-    public CatBrain(CatSettings s)
+    public CatBrain(CatSettings s, Friendship fr)
     {
         _s = s;
+        _fr = fr;
         Enter(Idle);
         ComputePose();
         UpdateFrame();
@@ -243,7 +247,8 @@ public sealed class CatBrain
         _hunger = Math.Min(1, _hunger + dt / 1200);
         _boredom = lively ? Math.Max(0, _boredom - dt / 20)
                           : Math.Min(1, _boredom + dt / 300 * p.boredRate);
-        _affNeed = Math.Min(1, _affNeed + dt / 900 * p.affRate);
+        // the closer the friendship, the more attention she wants
+        _affNeed = Math.Min(1, _affNeed + dt / 900 * p.affRate * (1 + 0.12 * (Lv - 1)));
         if (State == Pet) _affNeed = Math.Max(0, _affNeed - dt / 8);
         _anger = Math.Max(0, _anger - dt / 150);
         _happyBoost = Math.Max(0, _happyBoost - dt / 90);
@@ -263,7 +268,7 @@ public sealed class CatBrain
             [Mood.Sleepy] = (1 - _energy) * 1.5,
             [Mood.Hungry] = _hunger * 1.6,
             [Mood.Bored] = _boredom * 1.3,
-            [Mood.Affectionate] = _affNeed * 1.2 + p.affBias,
+            [Mood.Affectionate] = _affNeed * 1.2 + p.affBias + 0.06 * (Lv - 1),
             [Mood.Curious] = 0.35 + p.curiousBias,
             [Mood.Playful] = 0.35 + 0.3 * _energy + p.playBias,
             [Mood.Happy] = 0.4 + _happyBoost * 0.8 + (1 - _hunger) * 0.2
@@ -336,7 +341,7 @@ public sealed class CatBrain
         {
             bool nearCursor = (_cursor - new Point(_cat.X + _cat.Width / 2, _cat.Y + _cat.Height / 2)).Length < 160;
             bool happyIdle = Mood == Mood.Happy && (State is Sit or Idle);
-            bool lovingNear = Mood == Mood.Affectionate && State == Sit && nearCursor;
+            bool lovingNear = nearCursor && State == Sit && (Mood == Mood.Affectionate || Lv >= 6);
             if (happyIdle || lovingNear)
             {
                 _moodHeartT += dt;
@@ -348,6 +353,17 @@ public sealed class CatBrain
         double target = (Mood == Mood.Angry && (State is Idle or Sit)) ? 1 : 0;
         _wig += (target - _wig) * Math.Min(1, dt * 6);
         WiggleDeg = _wig * 3.5 * Math.Sin(_clock * 18);
+    }
+
+    // level-up celebration: hearts and a little hop
+    void Celebrate()
+    {
+        _heartQueue = 6;
+        _happyBoost = 1;
+        _anger = 0;
+        SetMood(Mood.Happy);
+        if (!IsAirborne && State != Sleep && State != Pet)
+            BeginLeap(Surf, P, 34 * K, Normal(Surf), 0.5, true, false, false, _perch, PerchRaw);
     }
 
     // ---------- states ----------
@@ -376,6 +392,7 @@ public sealed class CatBrain
             Land => 2 / (7 * sp) + 0.15,
             Settle => 4 / (2.5 * sp) + 0.3,
             Wake => 4 / (2.5 * sp) + 0.4,
+            Yawn => 6 / (4 * sp) + 0.3,
             _ => 1e9
         };
     }
@@ -384,7 +401,8 @@ public sealed class CatBrain
     {
         if (State == Crouch) StartFlight();
         else if (State == Settle) Enter(Sleep);
-        else if (State == Wake) Enter(Stretch);
+        else if (State == Wake) Enter(Lv >= 4 ? Yawn : Stretch);     // good friends yawn first
+        else if (State == Yawn) Enter(Stretch);
         else if (State == Play && _swat)
         {
             _swat = false;
@@ -448,9 +466,10 @@ public sealed class CatBrain
                 A(Play, 1.5, () => Enter(Play));
                 A(Crouch, 1.0, HopSame);
                 if (State == Sit) A(Sleep, onWin ? 4 : 3, SleepOrGoToClock);
-                double chaseMin = (Mood == Mood.Curious || Mood == Mood.Affectionate) ? 120 : 200;
+                double chaseMin = ((Mood == Mood.Curious || Mood == Mood.Affectionate) ? 120 : 200)
+                                  * (Lv >= 5 ? 0.7 : 1.0);
                 if (_s.ChaseEnabled && !_cat.Contains(_cursor) && Math.Abs(_cursor.X - P) > chaseMin)
-                    A(Chase, 2, () => Enter(Chase));
+                    A(Chase, 2 * (Lv < 2 ? 0.3 : 1.0), () => Enter(Chase));    // shy cats rarely follow you
                 if (!onWin && _s.ClimbEnabled) A(Climb, 1.4, GoClimb);
                 if (!onWin)
                 {
@@ -563,12 +582,12 @@ public sealed class CatBrain
             if (!_toys.FlyAlive) { Enter(Sit, 2); return; }
             double tx = Math.Clamp(_toys.FlyPos.X, min, max);
             double dx = tx - P;
-            double reach = FeetY - _toys.FlyPos.Y;            // how high above the floor the butterfly is
+            double reach = FeetY - _toys.FlyPos.Y;
 
             if (Math.Abs(dx) < 80 * K)
             {
                 if (reach < 260 * K && _pounceCd <= 0) { Pounce(); return; }
-                SetDir(dx >= 0 ? 1 : -1);                      // too high: sit and watch it
+                SetDir(dx >= 0 ? 1 : -1);
                 Enter(Sit, Rnd(2, 4));
                 return;
             }
@@ -585,7 +604,8 @@ public sealed class CatBrain
             {
                 int sg = dx >= 0 ? 1 : -1;
                 SetDir(sg);
-                _toys.Bat(sg * Rnd(220, 460) * K);              // swat the ball away
+                _toys.Bat(sg * Rnd(220, 460) * K);
+                _fr.Add(0.4);
                 Enter(Play, 0.7);
                 _swat = true;
                 return;
@@ -611,16 +631,17 @@ public sealed class CatBrain
         _pounced = true;
     }
 
-    // called half-way through a pounce
     void PounceOutcome()
     {
         var c = new Point(WinLeft + S / 2, WinTop + S / 2);
         bool close = _toys.FlyAlive &&
                      Math.Abs(_toys.FlyPos.X - c.X) < 95 * K &&
                      Math.Abs(_toys.FlyPos.Y - c.Y) < 120 * K;
-        if (close && _r.NextDouble() < 0.5)
+        double chance = 0.5 + (Lv >= 5 ? 0.2 : 0.0);
+        if (close && _r.NextDouble() < chance)
         {
             _toys.Catch();
+            _fr.Add(4);
             _happyBoost = 1;
             _boredom = Math.Max(0, _boredom - 0.4);
             _heartQueue = Math.Min(6, _heartQueue + 3);
@@ -953,7 +974,7 @@ public sealed class CatBrain
             tx = Math.Clamp(tx, min, max);
         }
         double dx = tx - P;
-        double stop = (Mood == Mood.Affectionate ? 22 : 40) * K;
+        double stop = (Mood == Mood.Affectionate ? 22 : (Lv >= 5 ? 28 : 40)) * K;
         if (Math.Abs(dx) < stop) { Enter(Sit, Rnd(3, 6)); return; }
         SetDir(dx > 0 ? 1 : -1);
         if (TryObstacleJump()) return;
@@ -970,7 +991,7 @@ public sealed class CatBrain
         _startleCd = Math.Max(0, _startleCd - dt);
 
         if (!_s.StartleEnabled || _startleCd > 0 || IsAirborne || State == Pet) return;
-        if (_cursorSpeed < 3200) return;
+        if (_cursorSpeed < (Lv <= 1 ? 2200 : 3200)) return;     // a shy cat startles more easily
 
         var c = new Point(_cat.X + _cat.Width / 2, _cat.Y + _cat.Height / 2);
         if ((c - _cursor).Length > 320) return;
@@ -1006,6 +1027,8 @@ public sealed class CatBrain
 
     void DetectPetting(double dt)
     {
+        int need = Lv <= 1 ? 4 : 3;                              // strangers need a bit more convincing
+
         if (!_s.PettingEnabled) _petActive = 0;
         else
         {
@@ -1026,7 +1049,7 @@ public sealed class CatBrain
             else { _lastDir = 0; _lastC = c; }
             if (_petWindow <= 0) _dirChanges = 0;
 
-            if (inside && _dirChanges >= 3) _petActive = 1.5;
+            if (inside && _dirChanges >= need) _petActive = 1.5;
             else _petActive = Math.Max(0, _petActive - dt);
         }
 
@@ -1045,10 +1068,11 @@ public sealed class CatBrain
 
         if (State == Pet)
         {
+            _fr.PetSecond(dt);
             _petLevel = Math.Min(1, _petLevel + dt / 4);
             if (_s.HeartsEnabled)
             {
-                _heartAcc += dt * (1.0 + 1.5 * _petLevel);
+                _heartAcc += dt * (1.0 + 1.5 * _petLevel) * (Lv >= 5 ? 1.5 : 1.0);
                 if (_heartAcc >= 1) { _heartAcc -= 1; _heartQueue = Math.Min(6, _heartQueue + 1); }
             }
         }
@@ -1057,7 +1081,7 @@ public sealed class CatBrain
         double target = 0;
         if (State == Pet && Surf == Surface.Floor)
             target = Math.Clamp((_cursor.X - (_cat.X + _cat.Width / 2)) / _cat.Width * 14, -6, 6)
-                     * (0.6 + 0.4 * _petLevel);
+                     * (0.6 + 0.4 * _petLevel) * (Lv >= 3 ? 1.3 : 1.0);
         Lean += (target - Lean) * Math.Min(1, dt * 8);
     }
 
@@ -1085,6 +1109,9 @@ public sealed class CatBrain
         _cooldown = Math.Max(0, _cooldown - dt);
         _pounceCd = Math.Max(0, _pounceCd - dt);
         _purrTail = State == Pet ? 2.5 : Math.Max(0, _purrTail - dt);
+
+        _fr.Tick(dt);
+        if (_fr.TakeLeveledUp()) Celebrate();
 
         if (State == Sleep)
         {
@@ -1186,6 +1213,10 @@ public sealed class CatBrain
             case Wake:
                 fr = FrameLibrary.Get("sit");
                 i = Math.Max(0, 3 - (int)(_animTime * 2.5));
+                break;
+            case Yawn:
+                fr = ExtraCatFrames.Get("yawn", 6);
+                i = Math.Min(5, (int)(_animTime * 4));
                 break;
             case Crouch:
                 fr = FrameLibrary.Get("jump");
