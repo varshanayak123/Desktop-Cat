@@ -13,11 +13,14 @@ public partial class MainWindow : Window
     readonly CatSettings _s = new();
     readonly CatBrain _brain;
     readonly WindowWorld _world = new();
+    readonly PurrPlayer _purr = new();
+    readonly HeartWindow _hearts = new();
     readonly DispatcherTimer _timer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
     readonly DispatcherTimer _topTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     readonly DispatcherTimer _probeTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     readonly DispatcherTimer _worldTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     readonly Stopwatch _sw = Stopwatch.StartNew();
+    readonly RotateTransform _wig = new();
     readonly ScaleTransform _flip = new(1, 1);
     readonly TranslateTransform _shift = new();
     readonly RotateTransform _rot = new();
@@ -31,14 +34,16 @@ public partial class MainWindow : Window
         InitializeComponent();
         FrameLibrary.Preload();
         _brain = new CatBrain(_s);
-        CatImage.RenderTransform = new TransformGroup { Children = { _flip, _shift } };
+        CatImage.RenderTransform = new TransformGroup { Children = { _wig, _flip, _shift } };
         Root.RenderTransform = _rot;
         ApplySize();
 
         Loaded += (_, _) =>
         {
+            _hearts.Show();
+
             _tray = new TrayController(_s, ApplySize, () => Application.Current.Shutdown(),
-                RefreshObstacle, () => _obstacleInfo);
+                RefreshObstacle, () => _obstacleInfo, _brain.Feed, _brain.MoodInfo);
 
             RefreshObstacle();
             _probeTimer.Tick += (_, _) => RefreshObstacle();
@@ -51,12 +56,22 @@ public partial class MainWindow : Window
             _timer.Tick += Tick;
             _timer.Start();
 
-            _topTimer.Tick += (_, _) => NativeMethods.SetWindowPos(
-                new WindowInteropHelper(this).Handle, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
-                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+            _topTimer.Tick += (_, _) =>
+            {
+                const uint flags = NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE;
+                NativeMethods.SetWindowPos(new WindowInteropHelper(this).Handle,
+                    NativeMethods.HWND_TOPMOST, 0, 0, 0, 0, flags);
+                NativeMethods.SetWindowPos(new WindowInteropHelper(_hearts).Handle,
+                    NativeMethods.HWND_TOPMOST, 0, 0, 0, 0, flags);
+            };
             _topTimer.Start();
         };
-        Closed += (_, _) => _tray?.Dispose();
+        Closed += (_, _) =>
+        {
+            _tray?.Dispose();
+            _purr.Dispose();
+            _hearts.Close();
+        };
     }
 
     void ApplySize()
@@ -66,6 +81,8 @@ public partial class MainWindow : Window
         Height = side;
         CatImage.Width = side;
         CatImage.Height = FrameLibrary.NativeH * _s.Scale;
+        _wig.CenterX = side * 0.2;                       // pivot near the cat's rear
+        _wig.CenterY = CatImage.Height * 0.85;
     }
 
     void RefreshWorld()
@@ -137,5 +154,20 @@ public partial class MainWindow : Window
         _flip.ScaleX = _brain.FacingRight ? 1 : -1;
         _shift.X = _brain.Lean;
         _rot.Angle = _brain.Angle;
+        _wig.Angle = _brain.WiggleDeg;
+
+        _purr.Update(_s.Paused ? 0 : _brain.PurrTarget, _s.SoundEnabled, dt);
+
+        while (_brain.TryTakeHeart()) _hearts.Spawn();
+        while (_brain.TryTakeZ()) _hearts.SpawnZ();
+        _hearts.SetBubble(_brain.Bubble);
+
+        double side = Width;
+        double thick = FrameLibrary.NativeH * _s.Scale;
+        double cx = _brain.WinLeft + side / 2;
+        var anchor = _brain.Surf == Surface.Floor
+            ? new Point(cx + (_brain.FacingRight ? 1 : -1) * side * 0.2, _brain.WinTop + side - thick)
+            : new Point(cx, _brain.WinTop + side / 2);
+        _hearts.Tick(dt, anchor);
     }
 }

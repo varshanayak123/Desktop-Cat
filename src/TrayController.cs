@@ -11,30 +11,43 @@ internal sealed class TrayController : IDisposable
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     readonly NotifyIcon _icon;
 
-    public TrayController(CatSettings s, Action applySize, Action exit, Action rescan, Func<string> info)
+    public TrayController(CatSettings s, Action applySize, Action exit, Action rescan, Func<string> info,
+                          Action feed, Func<string> moodInfo, Action releaseFly, Action tossYarn)
     {
         var menu = new ContextMenuStrip();
 
         var pause = new ToolStripMenuItem("Pause cat");
         pause.Click += (_, _) => { s.Paused = !s.Paused; pause.Text = s.Paused ? "Resume cat" : "Pause cat"; };
 
-        var chase = new ToolStripMenuItem("Chase cursor") { Checked = true, CheckOnClick = true };
-        chase.CheckedChanged += (_, _) => s.ChaseEnabled = chase.Checked;
+        var feedItem = new ToolStripMenuItem("Feed her");
+        feedItem.Click += (_, _) => feed();
 
-        var pet = new ToolStripMenuItem("Petting by hover") { Checked = true, CheckOnClick = true };
-        pet.CheckedChanged += (_, _) => s.PettingEnabled = pet.Checked;
+        var flyItem = new ToolStripMenuItem("Release butterfly");
+        flyItem.Click += (_, _) => releaseFly();
 
-        var climb = new ToolStripMenuItem("Roam whole screen (climb)") { Checked = true, CheckOnClick = true };
-        climb.CheckedChanged += (_, _) => s.ClimbEnabled = climb.Checked;
+        var yarnItem = new ToolStripMenuItem("Toss yarn ball");
+        yarnItem.Click += (_, _) => tossYarn();
 
-        var windows = new ToolStripMenuItem("Perch on windows") { Checked = true, CheckOnClick = true };
-        windows.CheckedChanged += (_, _) => s.WindowsEnabled = windows.Checked;
+        var moodItem = new ToolStripMenuItem("Show mood");
+        moodItem.Click += (_, _) => MessageBox.Show(moodInfo(), "Desktop Cat mood");
 
-        var follow = new ToolStripMenuItem("Follow active window") { Checked = true, CheckOnClick = true };
-        follow.CheckedChanged += (_, _) => s.FollowActive = follow.Checked;
+        ToolStripMenuItem Toggle(string text, bool on, Action<bool> set)
+        {
+            var it = new ToolStripMenuItem(text) { Checked = on, CheckOnClick = true };
+            it.CheckedChanged += (_, _) => set(it.Checked);
+            return it;
+        }
 
-        var taskbar = new ToolStripMenuItem("Walk on taskbar (jump search bar)") { Checked = true, CheckOnClick = true };
-        taskbar.CheckedChanged += (_, _) => s.TaskbarMode = taskbar.Checked;
+        var chase = Toggle("Chase cursor", s.ChaseEnabled, v => s.ChaseEnabled = v);
+        var pet = Toggle("Petting by hover", s.PettingEnabled, v => s.PettingEnabled = v);
+        var sound = Toggle("Sounds (purr)", s.SoundEnabled, v => s.SoundEnabled = v);
+        var hearts = Toggle("Floating hearts", s.HeartsEnabled, v => s.HeartsEnabled = v);
+        var startle = Toggle("Startle on fast cursor", s.StartleEnabled, v => s.StartleEnabled = v);
+        var toys = Toggle("Auto toys (butterflies, yarn)", s.ToysEnabled, v => s.ToysEnabled = v);
+        var climb = Toggle("Roam whole screen (climb)", s.ClimbEnabled, v => s.ClimbEnabled = v);
+        var windows = Toggle("Perch on windows", s.WindowsEnabled, v => s.WindowsEnabled = v);
+        var follow = Toggle("Follow active window", s.FollowActive, v => s.FollowActive = v);
+        var taskbar = Toggle("Walk on taskbar (jump search bar)", s.TaskbarMode, v => s.TaskbarMode = v);
 
         var probe = new ToolStripMenuItem("Search bar detection info");
         probe.Click += async (_, _) =>
@@ -43,6 +56,8 @@ internal sealed class TrayController : IDisposable
             await Task.Delay(1500);
             MessageBox.Show(info(), "Desktop Cat");
         };
+
+        var personality = PersonalityMenu(s);
 
         var size = Group("Size", new[] { ("Small", 0.5), ("Medium", 0.7), ("Large", 1.0) },
             v => { s.Scale = v; applySize(); }, s.Scale);
@@ -57,7 +72,9 @@ internal sealed class TrayController : IDisposable
 
         menu.Items.AddRange(new ToolStripItem[]
         {
-            pause, chase, pet, climb, windows, follow, taskbar, probe, new ToolStripSeparator(),
+            pause, feedItem, flyItem, yarnItem, moodItem, personality, new ToolStripSeparator(),
+            pet, sound, hearts, startle, chase, toys, new ToolStripSeparator(),
+            climb, windows, follow, taskbar, probe, new ToolStripSeparator(),
             size, speed, startup, new ToolStripSeparator(), quit
         });
 
@@ -68,6 +85,22 @@ internal sealed class TrayController : IDisposable
             Visible = true,
             ContextMenuStrip = menu
         };
+    }
+
+    static ToolStripMenuItem PersonalityMenu(CatSettings s)
+    {
+        var root = new ToolStripMenuItem("Personality");
+        foreach (Personality p in Enum.GetValues(typeof(Personality)))
+        {
+            var it = new ToolStripMenuItem(p.ToString()) { Checked = s.Personality == p };
+            it.Click += (_, _) =>
+            {
+                s.Personality = p;
+                foreach (ToolStripMenuItem o in root.DropDownItems) o.Checked = o == it;
+            };
+            root.DropDownItems.Add(it);
+        }
+        return root;
     }
 
     static ToolStripMenuItem Group(string title, (string label, double val)[] opts, Action<double> set, double current)
