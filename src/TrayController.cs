@@ -13,7 +13,7 @@ internal sealed class TrayController : IDisposable
 
     public TrayController(CatSettings s, Action applySize, Action exit, Action rescan, Func<string> info,
                           Action feed, Func<string> moodInfo, Action releaseFly, Action tossYarn,
-                          Func<string> friendInfo, Action debugXp)
+                          Func<string> friendInfo, Action debugXp, Action testBreak)
     {
         var menu = new ContextMenuStrip();
 
@@ -44,6 +44,17 @@ internal sealed class TrayController : IDisposable
             it.CheckedChanged += (_, _) => set(it.Checked);
             return it;
         }
+
+        // companion submenu
+        var companion = new ToolStripMenuItem("Companion");
+        companion.DropDownItems.Add(Toggle("Study mode (quiet sleep)", s.StudyMode, v => s.StudyMode = v));
+        companion.DropDownItems.Add(Toggle("Break reminder (45 min)", s.BreakReminder, v => s.BreakReminder = v));
+        companion.DropDownItems.Add(Toggle("Night mode (10pm-6am)", s.NightMode, v => s.NightMode = v));
+        companion.DropDownItems.Add(Toggle("Battery awareness", s.BatteryAware, v => s.BatteryAware = v));
+        companion.DropDownItems.Add(Toggle("Coding companion (sits on VS Code)", s.CodingCompanion, v => s.CodingCompanion = v));
+        var testBreakItem = new ToolStripMenuItem("Test: break reminder now");
+        testBreakItem.Click += (_, _) => testBreak();
+        companion.DropDownItems.Add(testBreakItem);
 
         var chase = Toggle("Chase cursor", s.ChaseEnabled, v => s.ChaseEnabled = v);
         var pet = Toggle("Petting by hover", s.PettingEnabled, v => s.PettingEnabled = v);
@@ -79,7 +90,8 @@ internal sealed class TrayController : IDisposable
 
         menu.Items.AddRange(new ToolStripItem[]
         {
-            pause, feedItem, flyItem, yarnItem, friendItem, moodItem, personality, new ToolStripSeparator(),
+            pause, companion, feedItem, flyItem, yarnItem, friendItem, moodItem, personality,
+            new ToolStripSeparator(),
             pet, sound, hearts, startle, chase, toys, new ToolStripSeparator(),
             climb, windows, follow, taskbar, probe, new ToolStripSeparator(),
             size, speed, startup, debugItem, new ToolStripSeparator(), quit

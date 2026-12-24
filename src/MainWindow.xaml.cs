@@ -12,6 +12,7 @@ public partial class MainWindow : Window
 {
     readonly CatSettings _s = new();
     readonly Friendship _friend = new();
+    readonly Companion _comp;
     readonly CatBrain _brain;
     readonly WindowWorld _world = new();
     readonly PurrPlayer _purr = new();
@@ -38,7 +39,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         FrameLibrary.Preload();
-        _brain = new CatBrain(_s, _friend);
+        _comp = new Companion(_s);
+        _brain = new CatBrain(_s, _friend, _comp);
         CatImage.RenderTransform = new TransformGroup { Children = { _wig, _flip, _shift } };
         Root.RenderTransform = _rot;
         ApplySize();
@@ -50,7 +52,7 @@ public partial class MainWindow : Window
 
             _tray = new TrayController(_s, ApplySize, () => Application.Current.Shutdown(),
                 RefreshObstacle, () => _obstacleInfo, _brain.Feed, _brain.MoodInfo,
-                ReleaseButterfly, TossYarn, _friend.Info, _friend.DebugAdd);
+                ReleaseButterfly, TossYarn, _friend.Info, _friend.DebugAdd, _comp.TriggerBreak);
 
             RefreshObstacle();
             _probeTimer.Tick += (_, _) => RefreshObstacle();
@@ -78,6 +80,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _friend.Save();
+            _comp.Dispose();
             _tray?.Dispose();
             _purr.Dispose();
             _hearts.Close();
@@ -154,7 +157,7 @@ public partial class MainWindow : Window
         _toyT -= dt;
         if (_toyT > 0) return;
         _toyT = 20;
-        if (!_s.ToysEnabled || _s.Paused) return;
+        if (!_s.ToysEnabled || _s.Paused || _s.StudyMode || (_s.NightMode && _comp.IsNight)) return;
 
         var m = _brain.Mood;
         bool lively = m == Mood.Playful || m == Mood.Bored || m == Mood.Curious;
@@ -181,6 +184,8 @@ public partial class MainWindow : Window
         if (src?.CompositionTarget != null)
             cur = src.CompositionTarget.TransformFromDevice.Transform(cur);
 
+        _comp.Update(dt);
+
         if (!_s.Paused)
         {
             AutoSpawnToys(dt);
@@ -206,7 +211,7 @@ public partial class MainWindow : Window
 
         if (_tray != null)
         {
-            var note = _friend.TakeNotice();
+            var note = _friend.TakeNotice() ?? _comp.TakeNotice();
             if (note != null) _tray.Notify("Desktop Cat", note);
         }
 
